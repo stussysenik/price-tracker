@@ -1,6 +1,17 @@
 <?php
-// lib.php — the four boring API integrations. Each degrades gracefully:
-//   no API key → still works (paste-HTML fallback / mock PDF / console email).
+// lib.php — boring API integrations + observability. Each degrades gracefully.
+
+// ─────────────────────────────────────────────
+// 0. LOGGING — structured, context-rich, one line per event.
+//   Human-readable AND grepkey=value. Writes to storage/app.log.
+// ─────────────────────────────────────────────
+function log_event(string $event, array $ctx = []): void {
+    $line = [['ts' => date('c'), 'evt' => $event, 'pid' => getmypid()]];
+    if (!empty($_SESSION['user_id'])) $line[0]['uid'] = $_SESSION['user_id'];
+    $line[0] += $ctx;
+    $msg = implode(' ', array_map(fn($k, $v) => "$k=" . (is_numeric($v) ? $v : '"' . str_replace('"', '\"', (string)$v) . '"'), array_keys($line[0]), $line[0]));
+    @file_put_contents(STORAGE . '/app.log', $msg . "\n", FILE_APPEND | LOCK_EX);
+}
 
 // ─────────────────────────────────────────────
 // 1. SCRAPER  — ScrapingBee or ZenRows. Fallback: fetch raw HTML yourself.

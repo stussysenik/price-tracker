@@ -44,6 +44,7 @@ foreach ($users as $user) {
             if ($html) {
                 $prices = extract_prices(html_to_text($html));
                 $insS->execute([$c['id'], json_encode($prices)]);
+                log_event('cron_scrape', ['user_email' => $user['email'], 'competitor' => $c['name'], 'prices_found' => count($prices)]);
             }
         }
         $snapQ->execute([$c['id']]);
@@ -56,8 +57,10 @@ foreach ($users as $user) {
     $content = build_report($user, $rows);
     $isPdf = !str_contains(substr($content, 0, 200), '<html');
     $sent = send_report_email($user, $content, $isPdf);
+    log_event('cron_report', ['user_email' => $user['email'], 'competitors' => count($rows), 'emailed' => $sent]);
     echo "  - {$user['email']}: report " . ($sent ? "sent ✓" : "FAILED ✗") . "\n";
     $ok += $sent ? 1 : 0;
 }
 
+log_event('cron_done', ['subscribers' => count($users), 'emailed' => $ok]);
 echo "[$started] done — $ok/" . count($users) . " emailed\n";

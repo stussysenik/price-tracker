@@ -28,6 +28,7 @@ switch ($action) {
         }
         $_SESSION['user_id'] = $user['id'];
         unset($_SESSION['demo']);
+        log_event('login', ['email' => $email, 'user_id' => $user['id']]);
         json(['user' => $user]);
     }
 
@@ -110,6 +111,7 @@ switch ($action) {
         $prices = extract_prices($text);
         $ins = db()->prepare('INSERT INTO snapshots (competitor_id, prices_json) VALUES (?, ?)');
         $ins->execute([$id, json_encode($prices)]);
+        log_event('scrape', ['competitor' => $comp['name'], 'url' => $comp['url'], 'prices_found' => count($prices), 'source' => empty($input['raw_html']) ? 'scraper' : 'paste']);
         json(['competitor' => $comp, 'prices' => $prices, 'count' => count($prices)]);
     }
 
@@ -147,6 +149,7 @@ switch ($action) {
         // Send it
         $sent = send_report_email($user, $content, $isPdf);
         db()->prepare('UPDATE reports SET sent_email = 1 WHERE pdf_path = ?')->execute([$path]);
+        log_event('report', ['competitors' => count($rows), 'format' => $ext, 'emailed' => $sent, 'path' => basename($path)]);
 
         json([
             'rows' => $rows,
