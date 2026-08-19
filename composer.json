@@ -1,0 +1,10 @@
+{
+    "name": "boring/price-tracker",
+    "description": "Automated local competitor price tracker",
+    "require": {
+        "dompdf/dompdf": "^3.0"
+    },
+    "autoload": {
+        "files": ["lib.php"]
+    }
+}

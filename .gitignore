@@ -1,0 +1,7 @@
+.env
+vendor/
+storage/tracker.db
+storage/tracker.db-*
+storage/reports/
+storage/emails/
+storage/cron.log
