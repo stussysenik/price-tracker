@@ -54,7 +54,7 @@ switch ($action) {
     case 'competitors_list': {
         $user = require_user();
         require_sub($user);
-        $st = db()->prepare('SELECT * FROM competitors WHERE user_id = ? ORDER BY id DESC');
+        $st = db()->prepare('SELECT * FROM competitors WHERE user_id = ? ORDER BY sort_order ASC, id ASC');
         $st->execute([$user['id']]);
         $rows = $st->fetchAll(PDO::FETCH_ASSOC);
         // attach latest snapshot prices
@@ -75,8 +75,11 @@ switch ($action) {
         $st = db()->prepare('SELECT COUNT(*) FROM competitors WHERE user_id = ?');
         $st->execute([$user['id']]);
         if ($st->fetchColumn() >= 5) json(['error' => 'max 5 competitors on the $19 plan'], 402);
-        $ins = db()->prepare('INSERT INTO competitors (user_id, name, url) VALUES (?, ?, ?)');
-        $ins->execute([$user['id'], $name, $url]);
+        // append to end of the drag-order
+        $max = db()->prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 FROM competitors WHERE user_id = ?');
+        $max->execute([$user['id']]);
+        $ins = db()->prepare('INSERT INTO competitors (user_id, name, url, sort_order) VALUES (?, ?, ?, ?)');
+        $ins->execute([$user['id'], $name, $url, (int)$max->fetchColumn()]);
         json(['id' => (int)db()->lastInsertId(), 'name' => $name, 'url' => $url, 'prices' => []]);
     }
 
@@ -87,6 +90,18 @@ switch ($action) {
         $st = db()->prepare('DELETE FROM competitors WHERE id = ? AND user_id = ?');
         $st->execute([$id, $user['id']]);
         json(['ok' => $st->rowCount() > 0]);
+    }
+
+    // ── drag-to-reorder ────────────────────────────────────────────────
+    case 'competitor_reorder': {
+        $user = require_user();
+        require_sub($user);
+        $ids = $input['ids'] ?? [];
+        if (!is_array($ids)) json(['error' => 'ids[] required'], 422);
+        $upd = db()->prepare('UPDATE competitors SET sort_order = ? WHERE id = ? AND user_id = ?');
+        foreach ($ids as $i => $id) { $upd->execute([$i, (int)$id, $user['id']]); }
+        log_event('reorder', ['count' => count($ids)]);
+        json(['ok' => true]);
     }
 
     // ── scrape + extract one competitor ────────────────────────────────
@@ -119,7 +134,7 @@ switch ($action) {
     case 'report': {
         $user = require_user();
         require_sub($user);
-        $st = db()->prepare('SELECT * FROM competitors WHERE user_id = ? ORDER BY name');
+        $st = db()->prepare('SELECT * FROM competitors WHERE user_id = ? ORDER BY sort_order ASC, id ASC');
         $st->execute([$user['id']]);
         $comps = $st->fetchAll(PDO::FETCH_ASSOC);
         if (!$comps) json(['error' => 'add at least one competitor first'], 422);

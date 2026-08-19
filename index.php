@@ -20,8 +20,9 @@ $checkout = $_GET['checkout'] ?? '';
     window.__unocss = { theme: { colors: { brand: '#2563eb', accent: '#16a34a' } } };
   </script>
 
-  <!-- jQuery + Alpine (defer keeps Alpine happy) -->
+  <!-- jQuery + Alpine (defer keeps Alpine happy) + SortableJS for drag-to-reorder -->
   <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
   <script defer src="https://unpkg.com/alpinejs@3.14.1/dist/cdn.min.js"></script>
 
   <style>
@@ -59,11 +60,12 @@ $checkout = $_GET['checkout'] ?? '';
     <div>
       <!-- hero -->
       <section class="pv5 ph4 tc mw8 center">
-        <p class="f6 fw7 brand tracked ttu mb3">Micro-SaaS · $19/mo · No free tier</p>
-        <h1 class="f1 fw8 lh-title mb3 measure center">Never lose a customer to a competitor's surprise sale.</h1>
+        <p class="f6 fw7 brand tracked ttu mb3">Local competitor intelligence · $19/mo · No free tier</p>
+        <h1 class="f1 fw8 lh-title mb3 measure center">Know your competitors' prices before your customers do.</h1>
         <p class="f4 gray measure center lh-copy mb4">
-          Every Monday morning we scrape your local competitors' websites, extract their prices with AI,
-          and email you a clean PDF showing exactly who changed what. Built for gyms, detailers, cleaners, and plumbers.
+          Every Monday we scrape up to 5 local competitor websites, extract their prices with AI,
+          and email you a one-page PDF that flags exactly who raised, dropped, or added a price.
+          Built for gyms, detailers, cleaners, and plumbers who are tired of guessing.
         </p>
         <form @submit.prevent="login()" class="flex flex-wrap justify-center gap2 mw6 center">
           <input type="email" x-model="email" required placeholder="you@yourbusiness.com"
@@ -171,14 +173,18 @@ $checkout = $_GET['checkout'] ?? '';
           <p class="gray">No competitors yet. Add one above, or <button @click="demoStart()" class="link brand underline pointer bg-transparent bn">load sample data</button> to see it in action.</p>
         </div>
 
-        <!-- competitor cards -->
-        <div class="flex flex-wrap gap3 mb5">
+        <!-- competitor cards (drag to reorder — the core interaction) -->
+        <p x-show="competitors.length > 1" class="f7 gray mb2 m0">↕ Drag the ⋮⋮ handle to reorder competitors by priority.</p>
+        <div id="competitor-cards" class="flex flex-wrap gap3 mb5">
           <template x-for="c in competitors" :key="c.id">
-            <div class="bg-white br3 pa4 shadow-4" style="flex:1;min-width:280px;max-width:380px">
+            <div :data-id="c.id" class="bg-white br3 pa4 shadow-4" style="flex:1;min-width:280px;max-width:380px">
               <div class="flex items-start justify-between mb2">
-                <div>
-                  <h3 class="fw7 mb0" x-text="c.name"></h3>
-                  <a :href="c.url" target="_blank" class="f6 gray underline" x-text="c.url"></a>
+                <div class="flex items-start gap2">
+                  <span class="dib mt1 f5 gray grab cursor-move" title="drag to reorder">⋮⋮</span>
+                  <div>
+                    <h3 class="fw7 mb0" x-text="c.name"></h3>
+                    <a :href="c.url" target="_blank" class="f6 gray underline" x-text="c.url"></a>
+                  </div>
                 </div>
                 <button @click="removeCompetitor(c.id)" class="link dim red pointer bg-transparent bn f6" title="remove">✕</button>
               </div>
@@ -241,12 +247,12 @@ function tracker() {
   return {
     user: null, demo: false, loading: false, email: '',
     competitors: [], reportRows: [], lastSent: '', toast: '',
-    form: { name: '', url: '', raw_html: '' },
+    form: { name: '', url: '', raw_html: '' }, sortable: null,
     howto: [
-      { t: 'Add competitors', d: 'Paste up to 5 local competitor websites you want to track.' },
-      { t: 'We scrape weekly', d: 'Every Monday we fetch their pricing pages through a proxy so you don\'t get blocked.' },
-      { t: 'AI extracts prices', d: 'GPT-4o-mini turns messy HTML into clean structured prices.' },
-      { t: 'You get a PDF', d: 'A one-page report lands in your inbox showing who raised, dropped, or added prices.' },
+      { t: 'Add competitors', d: 'Paste up to 5 local rival websites. Their pricing pages — not their homepage.' },
+      { t: 'We scrape weekly', d: 'Monday morning we fetch each page through a residential proxy so you never get blocked.' },
+      { t: 'AI extracts prices', d: 'GPT-4o-mini reads the messy HTML and returns clean service → price pairs.' },
+      { t: 'You get a PDF', d: 'A one-page report in your inbox flags exactly who raised, dropped, or added a price.' },
     ],
 
     async init() {
@@ -279,18 +285,40 @@ function tracker() {
     async loadCompetitors() {
       const r = await this.api('competitors_list');
       this.competitors = r.competitors || [];
+      this.$nextTick(() => this.initSortable());
+    },
+
+    // Drag-to-reorder: the core interaction. Read order from DOM after a drag,
+    // reorder our array to match, persist it. Re-init because Alpine re-renders.
+    initSortable() {
+      const el = document.getElementById('competitor-cards');
+      if (!el) return;
+      if (this.sortable) this.sortable.destroy();
+      this.sortable = Sortable.create(el, {
+        handle: '.grab',
+        animation: 150,
+        ghostClass: 'bg-light-blue',
+        onEnd: () => {
+          const ids = [...el.querySelectorAll('[data-id]')].map(n => parseInt(n.dataset.id));
+          const byId = Object.fromEntries(this.competitors.map(c => [c.id, c]));
+          this.competitors = ids.map(id => byId[id]).filter(Boolean);
+          this.api('competitor_reorder', { ids });
+        },
+      });
     },
 
     async addCompetitor() {
       const r = await this.api('competitor_add', { name: this.form.name, url: this.form.url });
       if (r.error) return this.flash(r.error);
-      this.competitors.unshift({ ...r, prices: [] });
+      this.competitors.push({ ...r, prices: [] });
       this.form = { name: '', url: '', raw_html: '' };
+      this.$nextTick(() => this.initSortable());
     },
 
     async removeCompetitor(id) {
       await this.api('competitor_delete', { id });
       this.competitors = this.competitors.filter(c => c.id !== id);
+      this.$nextTick(() => this.initSortable());
     },
 
     async runAll() {

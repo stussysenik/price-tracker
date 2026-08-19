@@ -68,9 +68,7 @@ function http_post(string $url, $body, array $headers = []): array {
         CURLOPT_TIMEOUT => 60,
     ]);
     $res = curl_exec($ch);
-    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    return ['code' => $code, 'body' => $res];
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);    return ['code' => $code, 'body' => $res];
 }
 
 function http_get(string $url, array $headers = []): array {
@@ -82,7 +80,5 @@ function http_get(string $url, array $headers = []): array {
         CURLOPT_TIMEOUT => 60,
     ]);
     $res = curl_exec($ch);
-    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    return ['code' => $code, 'body' => $res];
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);    return ['code' => $code, 'body' => $res];
 }

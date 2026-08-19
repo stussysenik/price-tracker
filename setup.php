@@ -39,4 +39,8 @@ CREATE INDEX IF NOT EXISTS idx_snap_comp ON snapshots(competitor_id);
 CREATE INDEX IF NOT EXISTS idx_comp_user ON competitors(user_id);
 SQL);
 
+// migration: drag-to-reorder support (ADD COLUMN fails if present → swallow it)
+try { db()->exec('ALTER TABLE competitors ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0'); }
+catch (\Throwable $e) { /* already migrated */ }
+
 echo "✓ Schema ready at " . STORAGE . "/tracker.db\n";

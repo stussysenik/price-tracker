@@ -1,1 +1,8 @@
 ts="2026-08-19T05:54:44+00:00" evt="report" pid=34963 uid=1 competitors=2 format="pdf" emailed="1" path="user1_2026-08-19_055444.pdf"
+ts="2026-08-19T06:01:34+00:00" evt="reorder" pid=34963 uid=1 count=2
+ts="2026-08-19T06:10:55+00:00" evt="pipeline_start" pid=34963 uid=1 competitor="SparkleShine Detailing"
+ts="2026-08-19T06:10:55+00:00" evt="pipeline_fail" pid=34963 uid=1 competitor="SparkleShine Detailing" at="scrape"
+ts="2026-08-19T06:11:51+00:00" evt="pipeline_start" pid=34963 uid=1 competitor="SparkleShine Detailing"
+ts="2026-08-19T06:11:51+00:00" evt="pipeline_fail" pid=34963 uid=1 competitor="SparkleShine Detailing" at="scrape"
+ts="2026-08-19T06:12:53+00:00" evt="pipeline_start" pid=34963 uid=1 competitor="SparkleShine Detailing"
+ts="2026-08-19T06:12:53+00:00" evt="pipeline_done" pid=34963 uid=1 competitor="SparkleShine Detailing" prices=3 emailed="1"

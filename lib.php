@@ -241,9 +241,7 @@ function stripe_create_session(array $user): string {
         CURLOPT_USERPWD => $key . ':',
         CURLOPT_RETURNTRANSFER => true,
     ]);
-    $res = curl_exec($ch);
-    curl_close($ch);
-    $data = json_decode($res, true);
+    $res = curl_exec($ch);    $data = json_decode($res, true);
     return $data['url'] ?? (app_url() . '/?checkout=error');
 }
 
