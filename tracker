@@ -1,0 +1,141 @@
+#!/usr/bin/env php
+<?php
+// tracker — the Unix-philosophy interface. One subcommand per stage, each does
+// one thing well, each consumes and emits clean text so they compose via pipes.
+//
+//   tracker add "Joes Gym" https://joesgym.com/pricing
+//   tracker list
+//   tracker scrape 3                          # fetches + stores, emits prices as JSON
+//   tracker pipeline 3                        # full run, streams stage labels to stderr
+//   tracker report                            # builds + emails, emits the PDF path
+//
+// Compose them:  tracker scrape 3 | jq '.[].price'
+// Portable:      cp tracker /usr/local/bin/  (single file, only needs lib.php + config.php)
+
+if (php_sapi_name() !== 'cli') { fwrite(STDERR, "tracker is a CLI tool\n"); exit(1); }
+array_splice($argv, 1, 0, []); // keep $argv[0]=script
+require __DIR__ . '/config.php';
+require_once __DIR__ . '/lib.php';
+
+$cmd = $argv[1] ?? 'help';
+$args = array_slice($argv, 2);
+
+function emit(string $line): void { echo $line . "\n"; }
+
+switch ($cmd) {
+
+    case 'add': {
+        $name = $args[0] ?? '';
+        $url = $args[1] ?? '';
+        if (!$name || !filter_var($url, FILTER_VALIDATE_URL)) { fwrite(STDERR, "usage: tracker add <name> <url>\n"); exit(1); }
+        $max = db()->prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 FROM competitors WHERE user_id = ?');
+        $max->execute([cli_user_id()]);
+        $ins = db()->prepare('INSERT INTO competitors (user_id, name, url, sort_order) VALUES (?, ?, ?, ?)');
+        $ins->execute([cli_user_id(), $name, $url, (int)$max->fetchColumn()]);
+        emit("added\tid=" . db()->lastInsertId() . "\t$name\t$url");
+        break;
+    }
+
+    case 'list': {
+        $st = db()->prepare('SELECT c.id, c.name, c.url, c.sort_order, COUNT(s.id) AS snaps FROM competitors c LEFT JOIN snapshots s ON s.competitor_id=c.id WHERE c.user_id=? GROUP BY c.id ORDER BY c.sort_order');
+        $st->execute([cli_user_id()]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $c) {
+            emit("{$c['id']}\t{$c['sort_order']}\t{$c['name']}\t{$c['url']}\tsnapshots={$c['snaps']}");
+        }
+        break;
+    }
+
+    case 'rm': {
+        $id = (int)($args[0] ?? 0);
+        db()->prepare('DELETE FROM competitors WHERE id=? AND user_id=?')->execute([$id, cli_user_id()]);
+        emit("removed\tid=$id");
+        break;
+    }
+
+    case 'scrape': {
+        $id = (int)($args[0] ?? 0);
+        $comp = cli_competitor($id);
+        fwrite(STDERR, "scraping {$comp['name']}...\n");
+        $html = scrape_url($comp['url']) ?: ($args[1] ?? '');
+        if (!$html) { fwrite(STDERR, "failed to fetch {$comp['url']}\n"); exit(1); }
+        $prices = extract_prices(html_to_text($html));
+        db()->prepare('INSERT INTO snapshots (competitor_id, prices_json) VALUES (?, ?)')->execute([$id, json_encode($prices)]);
+        emit(json_encode($prices));   // clean JSON to stdout — pipe it
+        break;
+    }
+
+    case 'pipeline': {
+        $id = (int)($args[0] ?? 0);
+        $comp = cli_competitor($id);
+        $step = fn($n,$l) => fwrite(STDERR, "[$n/5] $l\n");
+        $step(1, "scraping {$comp['name']}");
+        $html = scrape_url($comp['url']) ?: ($args[1] ?? '');
+        if (!$html) { fwrite(STDERR, "failed to fetch\n"); exit(1); }
+        $step(2, "extracting");
+        $prices = extract_prices(html_to_text($html));
+        db()->prepare('INSERT INTO snapshots (competitor_id, prices_json) VALUES (?, ?)')->execute([$id, json_encode($prices)]);
+        $step(3, "comparing");
+        $all = db()->prepare('SELECT * FROM competitors WHERE user_id=? ORDER BY sort_order');
+        $all->execute([cli_user_id()]); $all = $all->fetchAll(PDO::FETCH_ASSOC);
+        $rows = []; $l = db()->prepare('SELECT prices_json FROM snapshots WHERE competitor_id=? ORDER BY scraped_at DESC LIMIT 1'); $p = db()->prepare('SELECT prices_json FROM snapshots WHERE competitor_id=? ORDER BY scraped_at DESC LIMIT 1 OFFSET 1');
+        foreach ($all as $c) { $l->execute([$c['id']]); $lp = json_decode($l->fetchColumn()?:'[]',true); $p->execute([$c['id']]); $pp = json_decode($p->fetchColumn()?:'[]',true); $rows[] = ['name'=>$c['name'],'url'=>$c['url'],'prices'=>$lp,'prev_prices'=>$pp]; }
+        $step(4, "building report");
+        $content = build_report(['email'=>'cli'], $rows);
+        $isPdf = !str_contains(substr($content,0,200),'<html>');
+        $path = STORAGE . '/reports/cli_' . date('Y-m-d_His') . ($isPdf?'.pdf':'.html');
+        @mkdir(dirname($path),0755,true); file_put_contents($path, $content);
+        $step(5, "done");
+        emit($path);   // emit the artifact path to stdout
+        break;
+    }
+
+    case 'report': {
+        $all = db()->prepare('SELECT * FROM competitors WHERE user_id=? ORDER BY sort_order');
+        $all->execute([cli_user_id()]); $all = $all->fetchAll(PDO::FETCH_ASSOC);
+        if (!$all) { fwrite(STDERR, "no competitors\n"); exit(1); }
+        $rows = []; $l = db()->prepare('SELECT prices_json FROM snapshots WHERE competitor_id=? ORDER BY scraped_at DESC LIMIT 1'); $p = db()->prepare('SELECT prices_json FROM snapshots WHERE competitor_id=? ORDER BY scraped_at DESC LIMIT 1 OFFSET 1');
+        foreach ($all as $c) { $l->execute([$c['id']]); $lp = json_decode($l->fetchColumn()?:'[]',true); $p->execute([$c['id']]); $pp = json_decode($p->fetchColumn()?:'[]',true); $rows[] = ['name'=>$c['name'],'url'=>$c['url'],'prices'=>$lp,'prev_prices'=>$pp]; }
+        $content = build_report(['email'=>'cli'], $rows);
+        $isPdf = !str_contains(substr($content,0,200),'<html>');
+        $path = STORAGE . '/reports/cli_' . date('Y-m-d_His') . ($isPdf?'.pdf':'.html');
+        @mkdir(dirname($path),0755,true); file_put_contents($path, $content);
+        $sent = send_report_email(['email'=>'cli'], $content, $isPdf);
+        emit(($sent?'emailed':'saved') . "\t" . $path);
+        break;
+    }
+
+    default:
+        echo "tracker — one thing well, compose via pipes\n\n";
+        echo "  tracker add <name> <url>     add a competitor (appends to order)\n";
+        echo "  tracker list                  id, order, name, url, snapshot count\n";
+        echo "  tracker rm <id>               remove a competitor\n";
+        echo "  tracker scrape <id>           fetch + extract, emit prices as JSON\n";
+        echo "  tracker pipeline <id>         full run, stages to stderr, PDF path to stdout\n";
+        echo "  tracker report                build + email the full report\n\n";
+        echo "  pipe it:  tracker scrape 3 | jq '.[].price'\n";
+        break;
+}
+
+// ── CLI identity: uses a fixed "cli" user row so the CLI has its own board ──
+function cli_user_id(): int {
+    static $id = null;
+    if ($id === null) {
+        $st = db()->prepare('SELECT id FROM users WHERE email=?');
+        $st->execute(['cli@localhost']);
+        $row = $st->fetchColumn();
+        if (!$row) {
+            db()->prepare("INSERT INTO users (email,name) VALUES ('cli@localhost','CLI')")->execute();
+            $row = db()->lastInsertId();
+        }
+        $id = (int)$row;
+    }
+    return $id;
+}
+
+function cli_competitor(int $id): array {
+    $st = db()->prepare('SELECT * FROM competitors WHERE id=? AND user_id=?');
+    $st->execute([$id, cli_user_id()]);
+    $c = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$c) { fwrite(STDERR, "competitor $id not found\n"); exit(1); }
+    return $c;
+}
