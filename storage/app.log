@@ -6,3 +6,6 @@ ts="2026-08-19T06:11:51+00:00" evt="pipeline_start" pid=34963 uid=1 competitor="
 ts="2026-08-19T06:11:51+00:00" evt="pipeline_fail" pid=34963 uid=1 competitor="SparkleShine Detailing" at="scrape"
 ts="2026-08-19T06:12:53+00:00" evt="pipeline_start" pid=34963 uid=1 competitor="SparkleShine Detailing"
 ts="2026-08-19T06:12:53+00:00" evt="pipeline_done" pid=34963 uid=1 competitor="SparkleShine Detailing" prices=3 emailed="1"
+ts="2026-08-19T06:18:41+00:00" evt="login" pid=34963 uid=2 email="boss@detailshop.com" user_id=2
+ts="2026-08-19T06:19:20+00:00" evt="pipeline_start" pid=34963 uid=2 competitor="SparkleShine Detailing"
+ts="2026-08-19T06:19:20+00:00" evt="pipeline_done" pid=34963 uid=2 competitor="SparkleShine Detailing" prices=3 emailed="1"
