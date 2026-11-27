@@ -1,63 +1,34 @@
 # Boring Price Tracker
 
-Automated local competitor price intelligence for service businesses.
-Drop in a competitor URL, watch it scrape live, get a PDF every Monday.
+PHP competitor price tracker that streams each scrape stage live and mails a PDF every Monday.
 
-## Run it
+**Reviewed 2026-11-27** · 2026-08-19 → 2026-08-19 · 7 commits
 
-```bash
-composer install        # Dompdf (for real PDFs)
-php setup.php            # create the SQLite DB
-php -S localhost:8000    # open http://localhost:8000
-```
+- **What it is** — Single-`index.php` app with a drag board, a `tracker` CLI and an SSE-fed pipeline.
+- **Focus** — Local competitor price intelligence with no framework and no build step.
+- **Learning outcome** — Drop a URL on the board and watch stages stream, or pipe CLI subcommands into your own report.
+- **Innovation** — Five stages drive both the board's SSE events and one-subcommand-per-stage CLI tools, with fallbacks at every external boundary: paste-HTML, mock PDF, file-based email.
+- **Build** — one-day build, 7 commits
 
-No API keys required to demo — it degrades gracefully (paste-HTML fallback,
-mock PDF, file-based "email"). Add keys in `.env` to make it real.
+## Screenshots / evidence
 
-## Two interfaces
+No captured visual surface — no screenshots committed.
 
-**Web board** — drag-and-drop. Drop a competitor URL onto the board, watch the
-live feed stream each stage (`Scraping` → `Extracting` → `Comparing` →
-`Building report` → `Emailed`). Drag to reorder, drag to trash to remove.
-
-**CLI** (`tracker`) — Unix philosophy. One subcommand per stage, clean text
-output, composable via pipes:
+## Run
 
 ```bash
+composer install
+php setup.php
+php -S localhost:8000
 php tracker add "Joes Gym" https://joesgym.com/pricing
 php tracker list
-php tracker scrape 3 | jq '.[].price'      # pipe it
-php tracker pipeline 3                     # full run, stages to stderr, PDF to stdout
-php tracker report                         # build + email
-```
-
-## How it works
-
-Each pipeline stage is an independent module (`lib.php`) with a clean seam:
-
-1. **Scraper** — ScrapingBee / ZenRows, plain-fetch fallback
-2. **Extractor** — GPT-4o-mini → structured JSON, regex fallback
-3. **Comparer** — diff vs last snapshot (▲ raised ▼ dropped NEW)
-4. **Reporter** — Dompdf PDF, HTML fallback
-5. **Mailer** — Resend, file fallback
-6. **Billing** — Stripe Checkout + webhook
-
-## Weekly automation
-
-```bash
+php tracker scrape 3 | jq '.[].price'
+php tracker pipeline 3
+php tracker report
+php test.php
 crontab:  0 8 * * 1 cd /path && php cron.php >> storage/cron.log 2>&1
 ```
 
-Or `GET /cron.php?key=CRON_KEY`. Scrapes stale competitors, builds + emails
-the report to every active subscriber.
+## Details
 
-## Tests
-
-```bash
-php test.php    # 27 binary assertions, zero dependencies
-```
-
-## Stack
-
-PHP 8 (vanilla), jQuery, Alpine.js, Tachyons + Uno, SortableJS, SQLite, Dompdf.
-No framework, no build step. One `index.php` is the whole app.
+`GET /cron.php?key=CRON_KEY` triggers the same weekly run. `php test.php` carries 27 binary assertions; stages are scraper, extractor, comparer, reporter, mailer and billing.
